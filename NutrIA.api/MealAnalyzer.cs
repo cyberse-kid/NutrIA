@@ -14,7 +14,7 @@ public class MealEstimate
     public int FatG { get; set; }
 }
 
-public class MealAnalyzer(Client client)
+public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
 {
     const string Prompt = """
         Eres nutricionista. Estima el contenido nutricional de la comida de la foto.
@@ -52,6 +52,9 @@ public class MealAnalyzer(Client client)
         },
     };
 
+    // Tope para todas las llamadas juntas; la app corta a los 120 s.
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(90);
+
     /// <returns>null si la IA no dio una respuesta completa.</returns>
     public async Task<MealEstimate?> Analyze(byte[] photo, string mediaType, string? notes, CancellationToken ct)
     {
@@ -59,11 +62,22 @@ public class MealAnalyzer(Client client)
         if (!string.IsNullOrWhiteSpace(notes))
             parts.Add(Part.FromText($"Notas del usuario: {JsonSerializer.Serialize(notes)}"));
 
-        var response = await client.Models.GenerateContentAsync(
-            "gemini-3.8-flash",
-            new Content { Role = "user", Parts = parts },
-            Config,
-            ct);
+        var content = new Content { Role = "user", Parts = parts };
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Timeout);
+        Task<GenerateContentResponse> Generate(string model) => client.Models.GenerateContentAsync(model, content, Config, limit.Token);
+
+        GenerateContentResponse response;
+        try
+        {
+            response = await Generate("gemini-3.8-flash");
+        }
+        catch (ApiException e) when (e.StatusCode is 429 or >= 500)
+        {
+            const string fallback = "gemini-3.6-flash";
+            log.LogWarning("Gemini respondió {Status}; se usa el modelo de respaldo {Model}", e.StatusCode, fallback);
+            response = await Generate(fallback);
+        }
 
         var candidate = response.Candidates?.FirstOrDefault();
         if (candidate?.FinishReason != FinishReason.Stop) return null;

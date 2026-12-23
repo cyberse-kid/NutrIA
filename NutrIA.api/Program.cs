@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Google.GenAI;
+using Google.GenAI.Types;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -17,7 +18,11 @@ builder.Services.AddDbContext<NutriaDb>(o => o.UseNpgsql(builder.Configuration.G
     pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "nutria")));
 builder.Services.AddIdentityApiEndpoints<IdentityUser>().AddEntityFrameworkStores<NutriaDb>();
 builder.Services.AddAuthorization();
-builder.Services.AddSingleton(_ => new Client());
+// Un reintento ante fallos pasajeros de Gemini; el 429 no, que de él se encarga el modelo de respaldo.
+builder.Services.AddSingleton(_ => new Client(httpOptions: new HttpOptions
+{
+    RetryOptions = new HttpRetryOptions { Attempts = 2, InitialDelay = 1, HttpStatusCodes = [500, 502, 503, 504] },
+}));
 builder.Services.AddSingleton<MealAnalyzer>();
 
 var app = builder.Build();
@@ -63,11 +68,14 @@ app.MapPost("/meals", async (IFormFile photo, [FromForm] DateOnly date, [FromFor
     {
         estimate = await analyzer.Analyze(bytes.ToArray(), photo.ContentType, notes, ct);
     }
-    catch (Exception e) when (e is HttpRequestException or JsonException) // ApiException, la base del SDK, hereda de HttpRequestException
+    // ApiException, la base del SDK, hereda de HttpRequestException. Una cancelación sin que corte el cliente es el tope de MealAnalyzer.
+    catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested)
     {
         log.LogError(e, "Falló el análisis de la foto");
         if (e is ApiException { StatusCode: 429 })
             return Results.Problem("Se agotó la cuota gratuita de la IA. Inténtalo más tarde.", statusCode: 429);
+        if (e is ApiException { StatusCode: >= 500 } or OperationCanceledException)
+            return Results.Problem("La IA está saturada. Inténtalo en unos minutos.", statusCode: 502);
         estimate = null;
     }
 
