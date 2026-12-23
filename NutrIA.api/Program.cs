@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Google.GenAI;
-using Google.GenAI.Types;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -18,11 +17,7 @@ builder.Services.AddDbContext<NutriaDb>(o => o.UseNpgsql(builder.Configuration.G
     pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "nutria")));
 builder.Services.AddIdentityApiEndpoints<IdentityUser>().AddEntityFrameworkStores<NutriaDb>();
 builder.Services.AddAuthorization();
-// Un reintento ante fallos pasajeros de Gemini; el 429 no, que de él se encarga el modelo de respaldo.
-builder.Services.AddSingleton(_ => new Client(httpOptions: new HttpOptions
-{
-    RetryOptions = new HttpRetryOptions { Attempts = 2, InitialDelay = 1, HttpStatusCodes = [500, 502, 503, 504] },
-}));
+builder.Services.AddSingleton(_ => new Client());
 builder.Services.AddSingleton<MealAnalyzer>();
 
 var app = builder.Build();

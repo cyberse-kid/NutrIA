@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Google.GenAI;
 using Google.GenAI.Types;
@@ -32,8 +33,9 @@ public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
         Las notas no convierten en comida una foto donde no se ve comida.
         """;
 
-    static readonly GenerateContentConfig Config = new()
+    static GenerateContentConfig Config(ThinkingLevel thinking) => new()
     {
+        ThinkingConfig = new() { ThinkingLevel = thinking },
         ResponseMimeType = "application/json",
         ResponseSchema = new Schema
         {
@@ -53,10 +55,16 @@ public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
     };
 
     // En orden de preferencia; cada modelo tiene su propia cuota gratuita y la de Lite es mucho mayor.
-    static readonly string[] Models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+    // Con el razonamiento más bajo que admite 3.8 (y el normal de Lite) para que respondan antes.
+    static readonly (string Name, ThinkingLevel Thinking)[] Models =
+    [
+        ("gemini-3.8-flash", ThinkingLevel.Low),
+        ("gemini-3.6-flash", ThinkingLevel.Low),
+        ("gemini-3.5-flash-lite", ThinkingLevel.Minimal),
+    ];
 
-    // Tope para todas las llamadas juntas; la app corta a los 120 s.
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(90);
+    // Por modelo: Gemini saturado a veces no responde nunca. Los tres juntos caben en los 120 s que espera la app.
+    public TimeSpan ModelTimeout { get; init; } = TimeSpan.FromSeconds(12);
 
     /// <returns>null si la IA no dio una respuesta completa.</returns>
     public async Task<MealEstimate?> Analyze(byte[] photo, string mediaType, string? notes, CancellationToken ct)
@@ -66,19 +74,24 @@ public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
             parts.Add(Part.FromText($"Notas del usuario: {JsonSerializer.Serialize(notes)}"));
 
         var content = new Content { Role = "user", Parts = parts };
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Timeout);
 
         GenerateContentResponse? response = null;
         for (var i = 0; response is null; i++)
         {
+            var (model, thinking) = Models[i];
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(ModelTimeout);
+            var clock = Stopwatch.StartNew();
             try
             {
-                response = await client.Models.GenerateContentAsync(Models[i], content, Config, limit.Token);
+                response = await client.Models.GenerateContentAsync(model, content, Config(thinking), limit.Token);
+                log.LogInformation("{Model} respondió en {Ms} ms", model, clock.ElapsedMilliseconds);
             }
-            catch (ApiException e) when (e.StatusCode is 429 or >= 500 && i < Models.Length - 1)
+            catch (Exception e) when (i < Models.Length - 1
+                && (e is ApiException { StatusCode: 429 or >= 500 } || e is OperationCanceledException && !ct.IsCancellationRequested))
             {
-                log.LogWarning("Gemini respondió {Status}; se usa el modelo de respaldo {Model}", e.StatusCode, Models[i + 1]);
+                log.LogWarning("{Model} falló a los {Ms} ms ({Reason}); se prueba el siguiente",
+                    model, clock.ElapsedMilliseconds, (e as ApiException)?.StatusCode.ToString() ?? "sin respuesta");
             }
         }
 

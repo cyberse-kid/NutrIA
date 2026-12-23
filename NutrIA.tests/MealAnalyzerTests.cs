@@ -45,13 +45,22 @@ public class MealAnalyzerTests
     }
 
     [Fact]
-    public async Task Corta_al_agotar_el_tope()
+    public async Task Pasa_al_siguiente_modelo_si_uno_no_responde()
+    {
+        var (estimate, models) = await Analyze(null, timeout: TimeSpan.FromSeconds(1));
+
+        Assert.Equal("Arepa", estimate?.Name);
+        Assert.Equal(["gemini-3.8-flash", "gemini-3.6-flash"], models);
+    }
+
+    [Fact]
+    public async Task Corta_si_no_responde_ningun_modelo()
     {
         List<string> models = [];
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Analyze(null, models, TimeSpan.FromSeconds(1)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Analyze(null, models, TimeSpan.FromSeconds(1), failing: 3));
 
-        Assert.Equal(["gemini-3.8-flash"], models);
+        Assert.Equal(3, models.Count);
     }
 
     // Gemini de mentira: las primeras `failing` peticiones reciben status (null: sin respuesta) y las demás, un plato.
@@ -76,7 +85,7 @@ public class MealAnalyzerTests
 
         // Todo explícito para no depender de las variables de entorno del PC.
         using var client = new Client(enterprise: false, apiKey: "clave-de-prueba", httpOptions: new HttpOptions { BaseUrl = server.Urls.Single() });
-        var analyzer = new MealAnalyzer(client, NullLogger<MealAnalyzer>.Instance) { Timeout = timeout ?? TimeSpan.FromSeconds(30) };
+        var analyzer = new MealAnalyzer(client, NullLogger<MealAnalyzer>.Instance) { ModelTimeout = timeout ?? TimeSpan.FromSeconds(30) };
         var estimate = await analyzer.Analyze([1], "image/jpeg", null, CancellationToken.None);
         return (estimate, models);
     }
