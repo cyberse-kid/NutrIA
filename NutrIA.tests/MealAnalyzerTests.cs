@@ -12,7 +12,7 @@ public class MealAnalyzerTests
         var (estimate, models) = await Analyze(503);
 
         Assert.Equal("Arepa", estimate?.Name);
-        Assert.Equal(["gemini-3.8-flash", "gemini-3.6-flash"], models);
+        Assert.Equal(["gemini-3.5-flash-lite", "gemini-3.8-flash"], models);
     }
 
     [Fact]
@@ -21,7 +21,7 @@ public class MealAnalyzerTests
         var (estimate, models) = await Analyze(429, failing: 2);
 
         Assert.Equal("Arepa", estimate?.Name);
-        Assert.Equal(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"], models);
+        Assert.Equal(["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"], models);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class MealAnalyzerTests
 
         await Assert.ThrowsAsync<ClientError>(() => Analyze(400, models));
 
-        Assert.Equal(["gemini-3.8-flash"], models);
+        Assert.Equal(["gemini-3.5-flash-lite"], models);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class MealAnalyzerTests
         var (estimate, models) = await Analyze(null, timeout: TimeSpan.FromSeconds(1));
 
         Assert.Equal("Arepa", estimate?.Name);
-        Assert.Equal(["gemini-3.8-flash", "gemini-3.6-flash"], models);
+        Assert.Equal(["gemini-3.5-flash-lite", "gemini-3.8-flash"], models);
     }
 
     [Fact]

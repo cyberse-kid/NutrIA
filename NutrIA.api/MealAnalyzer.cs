@@ -56,13 +56,14 @@ public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
         },
     };
 
-    // En orden de preferencia; cada modelo tiene su propia cuota gratuita y la de Lite es mucho mayor.
+    // En orden de preferencia; Lite va primero porque responde en 2-3 s y los otros suelen estar saturados.
+    // Cada modelo tiene su propia cuota gratuita y la de Lite es mucho mayor.
     // Con el razonamiento más bajo que admite 3.8 (y el normal de Lite) para que respondan antes.
     static readonly (string Name, ThinkingLevel Thinking)[] Models =
     [
+        ("gemini-3.5-flash-lite", ThinkingLevel.Minimal),
         ("gemini-3.8-flash", ThinkingLevel.Low),
         ("gemini-3.6-flash", ThinkingLevel.Low),
-        ("gemini-3.5-flash-lite", ThinkingLevel.Minimal),
     ];
 
     // Por modelo: Gemini saturado a veces no responde nunca. Los tres juntos caben en los 120 s que espera la app.
