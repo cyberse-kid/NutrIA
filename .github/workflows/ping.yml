@@ -1,0 +1,16 @@
+name: Ping
+
+on:
+  schedule:
+    # shortcut: GitHub puede retrasar los cron y los desactiva tras 60 días sin actividad en el repo; pasar a un monitor externo si molesta.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl --fail --silent --show-error --max-time 90 --retry 2 --retry-all-errors https://nutria-bagjakatc7h9eqay.chilecentral-01.azurewebsites.net/health

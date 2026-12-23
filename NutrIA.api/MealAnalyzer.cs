@@ -1,0 +1,65 @@
+using System.Text.Json;
+using Google.GenAI;
+using Google.GenAI.Types;
+using Type = Google.GenAI.Types.Type;
+
+public class MealEstimate
+{
+    public bool IsFood { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int Calories { get; set; }
+    public int ProteinG { get; set; }
+    public int CarbsG { get; set; }
+    public int FatG { get; set; }
+}
+
+public class MealAnalyzer(Client client)
+{
+    const string Prompt = """
+        Eres nutricionista. Estima el contenido nutricional de la comida de la foto.
+        Usa el plato, los cubiertos y otros objetos como referencia de tamaño para calcular las porciones,
+        y cuenta también el aceite, las salsas y las bebidas que se vean o que el plato lleve normalmente.
+        Las kcal deben cuadrar con los macros (4 por gramo de proteína y carbohidrato, 9 por gramo de grasa).
+        Responde en español:
+        - name: nombre corto del plato.
+        - description: alimentos visibles, cada uno con su porción estimada en gramos o ml.
+        - calories, proteinG, carbsG, fatG: totales de todo lo que se ve, en kcal y gramos.
+        - isFood: false si no hay comida ni bebida; en ese caso deja los números en 0.
+        """;
+
+    static readonly GenerateContentConfig Config = new()
+    {
+        ResponseMimeType = "application/json",
+        ResponseSchema = new Schema
+        {
+            Type = Type.Object,
+            Properties = new()
+            {
+                ["isFood"] = new() { Type = Type.Boolean },
+                ["name"] = new() { Type = Type.String },
+                ["description"] = new() { Type = Type.String },
+                ["calories"] = new() { Type = Type.Integer },
+                ["proteinG"] = new() { Type = Type.Integer },
+                ["carbsG"] = new() { Type = Type.Integer },
+                ["fatG"] = new() { Type = Type.Integer },
+            },
+            Required = ["isFood", "name", "description", "calories", "proteinG", "carbsG", "fatG"],
+        },
+    };
+
+    /// <returns>null si la IA no dio una respuesta completa.</returns>
+    public async Task<MealEstimate?> Analyze(byte[] photo, string mediaType, CancellationToken ct)
+    {
+        var response = await client.Models.GenerateContentAsync(
+            "gemini-3.8-flash",
+            new Content { Role = "user", Parts = [Part.FromBytes(photo, mediaType), Part.FromText(Prompt)] },
+            Config,
+            ct);
+
+        var candidate = response.Candidates?.FirstOrDefault();
+        if (candidate?.FinishReason != FinishReason.Stop) return null;
+        var json = string.Concat(candidate.Content?.Parts?.Where(p => p.Thought != true).Select(p => p.Text) ?? []);
+        return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<MealEstimate>(json, JsonSerializerOptions.Web);
+    }
+}

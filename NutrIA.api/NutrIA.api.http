@@ -1,6 +1,34 @@
-@NutrIA.api_HostAddress = http://localhost:5249
+@host = http://localhost:5249
+@token = pega-aqui-el-accessToken-de-login
 
-GET {{NutrIA.api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Crear tu usuario (el correo debe estar en AllowedEmails)
+POST {{host}}/register
+Content-Type: application/json
 
-###
+{ "email": "tu@correo.com", "password": "Cambia-Esto-1" }
+
+### Entrar
+POST {{host}}/login
+Content-Type: application/json
+
+{ "email": "tu@correo.com", "password": "Cambia-Esto-1" }
+
+### Analizar una foto y guardarla
+POST {{host}}/meals
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=foto
+
+--foto
+Content-Disposition: form-data; name="photo"; filename="comida.jpg"
+Content-Type: image/jpeg
+
+< ./comida.jpg
+--foto
+Content-Disposition: form-data; name="date"
+
+2026-12-22
+--foto--
+
+### Resumen de un día
+GET {{host}}/days/2026-12-22
+Authorization: Bearer {{token}}
