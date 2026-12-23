@@ -45,12 +45,15 @@ app.MapIdentityApi<IdentityUser>().AddEndpointFilter(async (context, next) =>
         : await next(context));
 
 // date es el día local del teléfono: el servidor corre en UTC y no sabe la zona horaria del usuario.
-app.MapPost("/meals", async (IFormFile photo, [FromForm] DateOnly date, ClaimsPrincipal user, MealAnalyzer analyzer, NutriaDb db, ILogger<Program> log, CancellationToken ct) =>
+app.MapPost("/meals", async (IFormFile photo, [FromForm] DateOnly date, [FromForm] string? notes, ClaimsPrincipal user, MealAnalyzer analyzer, NutriaDb db, ILogger<Program> log, CancellationToken ct) =>
 {
     if (!photoTypes.Contains(photo.ContentType))
         return Results.Problem("La foto debe ser JPEG, PNG, WebP o GIF.", statusCode: 415);
     if (photo.Length is 0 or > MaxPhotoBytes)
         return Results.Problem("La foto debe pesar entre 1 byte y 7,5 MB.", statusCode: photo.Length == 0 ? 400 : 413);
+    notes = notes?.Trim();
+    if (notes?.Length > 500)
+        return Results.Problem("La descripción no puede superar los 500 caracteres.", statusCode: 400);
 
     using var bytes = new MemoryStream();
     await photo.CopyToAsync(bytes, ct);
@@ -58,7 +61,7 @@ app.MapPost("/meals", async (IFormFile photo, [FromForm] DateOnly date, ClaimsPr
     MealEstimate? estimate;
     try
     {
-        estimate = await analyzer.Analyze(bytes.ToArray(), photo.ContentType, ct);
+        estimate = await analyzer.Analyze(bytes.ToArray(), photo.ContentType, notes, ct);
     }
     catch (Exception e) when (e is HttpRequestException or JsonException) // ApiException, la base del SDK, hereda de HttpRequestException
     {

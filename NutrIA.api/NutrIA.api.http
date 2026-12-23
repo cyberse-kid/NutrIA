@@ -27,6 +27,10 @@ Content-Type: image/jpeg
 Content-Disposition: form-data; name="date"
 
 2026-12-22
+--foto
+Content-Disposition: form-data; name="notes"
+
+200 g de arroz y una cucharada de aceite
 --foto--
 
 ### Resumen de un día
