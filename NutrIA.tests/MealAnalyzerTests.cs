@@ -16,6 +16,25 @@ public class MealAnalyzerTests
     }
 
     [Fact]
+    public async Task Llega_al_tercer_modelo_si_los_dos_primeros_no_tienen_cuota()
+    {
+        var (estimate, models) = await Analyze(429, failing: 2);
+
+        Assert.Equal("Arepa", estimate?.Name);
+        Assert.Equal(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"], models);
+    }
+
+    [Fact]
+    public async Task Propaga_el_error_si_fallan_todos_los_modelos()
+    {
+        List<string> models = [];
+
+        await Assert.ThrowsAsync<ClientError>(() => Analyze(429, models, failing: 3));
+
+        Assert.Equal(3, models.Count);
+    }
+
+    [Fact]
     public async Task No_usa_el_respaldo_ante_una_peticion_invalida()
     {
         List<string> models = [];
@@ -35,8 +54,8 @@ public class MealAnalyzerTests
         Assert.Equal(["gemini-3.8-flash"], models);
     }
 
-    // Gemini de mentira: gemini-3.8-flash responde con primaryStatus (null: no responde) y cualquier otro modelo con un plato.
-    static async Task<(MealEstimate?, List<string>)> Analyze(int? primaryStatus, List<string>? models = null, TimeSpan? timeout = null)
+    // Gemini de mentira: las primeras `failing` peticiones reciben status (null: sin respuesta) y las demás, un plato.
+    static async Task<(MealEstimate?, List<string>)> Analyze(int? status, List<string>? models = null, TimeSpan? timeout = null, int failing = 1)
     {
         models ??= [];
         await using var server = WebApplication.CreateSlimBuilder().Build();
@@ -45,12 +64,13 @@ public class MealAnalyzerTests
         {
             var model = context.Request.Path.Value!.Split('/')[^1].Split(':')[0];
             models.Add(model);
-            if (model == "gemini-3.8-flash" && primaryStatus is null)
+            var fails = models.Count <= failing;
+            if (fails && status is null)
                 await Task.Delay(Timeout.Infinite, context.RequestAborted);
-            context.Response.StatusCode = model == "gemini-3.8-flash" ? primaryStatus!.Value : 200;
+            context.Response.StatusCode = fails ? status!.Value : 200;
             await context.Response.WriteAsJsonAsync<object>(context.Response.StatusCode == 200
                 ? new { candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = """{"isFood":true,"name":"Arepa"}""" } } } } } }
-                : new { error = new { code = primaryStatus, message = "fallo de prueba" } });
+                : new { error = new { code = status, message = "fallo de prueba" } });
         });
         await server.StartAsync();
 

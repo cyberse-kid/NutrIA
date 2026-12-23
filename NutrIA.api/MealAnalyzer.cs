@@ -52,6 +52,9 @@ public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
         },
     };
 
+    // En orden de preferencia; cada modelo tiene su propia cuota gratuita y la de Lite es mucho mayor.
+    static readonly string[] Models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+
     // Tope para todas las llamadas juntas; la app corta a los 120 s.
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(90);
 
@@ -65,18 +68,18 @@ public class MealAnalyzer(Client client, ILogger<MealAnalyzer> log)
         var content = new Content { Role = "user", Parts = parts };
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(Timeout);
-        Task<GenerateContentResponse> Generate(string model) => client.Models.GenerateContentAsync(model, content, Config, limit.Token);
 
-        GenerateContentResponse response;
-        try
+        GenerateContentResponse? response = null;
+        for (var i = 0; response is null; i++)
         {
-            response = await Generate("gemini-3.8-flash");
-        }
-        catch (ApiException e) when (e.StatusCode is 429 or >= 500)
-        {
-            const string fallback = "gemini-3.6-flash";
-            log.LogWarning("Gemini respondió {Status}; se usa el modelo de respaldo {Model}", e.StatusCode, fallback);
-            response = await Generate(fallback);
+            try
+            {
+                response = await client.Models.GenerateContentAsync(Models[i], content, Config, limit.Token);
+            }
+            catch (ApiException e) when (e.StatusCode is 429 or >= 500 && i < Models.Length - 1)
+            {
+                log.LogWarning("Gemini respondió {Status}; se usa el modelo de respaldo {Model}", e.StatusCode, Models[i + 1]);
+            }
         }
 
         var candidate = response.Candidates?.FirstOrDefault();
